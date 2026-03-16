@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: webhookpulse
+      POSTGRES_PASSWORD: webhookpulse
+      POSTGRES_DB: webhookpulse
+    volumes:
+      - db_data:/var/lib/postgresql/data
+volumes:
+  db_data:

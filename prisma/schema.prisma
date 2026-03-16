@@ -1,0 +1,193 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- Auth.js / NextAuth models ---
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+
+  accounts Account[]
+  sessions Session[]
+
+  memberships Membership[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Account {
+  id                String  @id @default(uuid()) @db.Uuid
+  userId            String  @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  sessionToken String   @unique
+  userId       String   @db.Uuid
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// --- App models ---
+model Org {
+  id        String       @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  memberships Membership[]
+  endpoints   Endpoint[]
+}
+
+model Membership {
+  orgId  String @db.Uuid
+  userId String @db.Uuid
+  role   String @default("owner")
+
+  org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, userId])
+}
+
+model Endpoint {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @db.Uuid
+  name      String
+  slug      String
+  ingestKey String   @unique
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org    Org     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  events  Event[]
+  targets ReplayTarget[]
+  alertRules AlertRule[]
+
+  @@index([orgId])
+}
+
+model Event {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @db.Uuid
+  endpointId  String   @db.Uuid
+  receivedAt  DateTime @default(now())
+
+  method      String
+  path        String
+  query       Json     @default("{}")
+  headers     Json     @default("{}")
+
+  body        Bytes?
+  bodyText    String?
+  bodyJson    Json?
+  contentType String?
+
+  sourceIp    String?
+  userAgent   String?
+  sizeBytes   Int      @default(0)
+
+  endpoint Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  replayJobs ReplayJob[]
+
+  @@index([endpointId, receivedAt(sort: Desc)])
+  @@index([orgId])
+}
+
+model ReplayTarget {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgId      String   @db.Uuid
+  endpointId String   @db.Uuid
+  name       String
+  url        String
+  headers    Json     @default("{}")
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  endpoint Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  replayJobs ReplayJob[]
+
+  @@index([endpointId])
+  @@index([orgId])
+}
+
+model ReplayJob {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @db.Uuid
+  eventId     String   @db.Uuid
+  targetId    String   @db.Uuid
+
+  status      String   @default("queued") // queued|running|succeeded|failed
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(5)
+  nextRunAt   DateTime @default(now())
+
+  lastError    String?
+  lastStatus   Int?
+  lastResponse String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event  Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  target ReplayTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRunAt])
+  @@index([orgId])
+}
+
+model AlertRule {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgId      String   @db.Uuid
+  endpointId String?  @db.Uuid
+
+  kind       String   // email|slack
+  config     Json
+
+  onEvent      Boolean @default(false)
+  onReplayFail Boolean @default(true)
+  enabled      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  endpoint Endpoint? @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([endpointId])
+}
